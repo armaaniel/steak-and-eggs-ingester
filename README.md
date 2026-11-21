@@ -97,7 +97,7 @@ Because Polygon allows one socket per key, running it with the production key di
 
 ## Trade-offs
 
-- **New and delisted tickers wait for the next reconnect.** The ticker list is read once per connection, and Polygon disconnects every night just after midnight Eastern. The sync runs at 04:00 UTC, which is 11 PM Eastern in winter, so that night's reconnect picks it up. In summer it runs at midnight, so a slow sync can miss the reconnect and wait another day.
+- **New and delisted tickers wait for the next reconnect.** The ticker list is read once per connection, and Polygon disconnects every night just after midnight Eastern. The sync runs at 02:00 UTC, which is 9 PM Eastern in winter and 10 PM in summer, so that night's reconnect picks it up.
 - **The feed trusts the sync's guard.** A sync that would mark more than 5% of tickers delisted refuses and writes nothing, so a bad night on Polygon's side doesn't reach the subscription. Within 5%, the ingester subscribes to whatever the table says.
 - **Recovery is slow because it's simple.** The connection is checked on the same 60-second interval as the telemetry, and every reconnect waits a flat 60 seconds. A silent failure can mean up to about 3 minutes without prices. Checking every few seconds, and starting the backoff short, would recover in under a minute.
 - **No redundancy.** It's one process and one connection, because that's all Polygon allows.
