@@ -13,9 +13,9 @@ Mobile app: [steak-and-eggs-mobile](https://github.com/armaaniel/steak-and-eggs-
 
 ## How It Works
 
-1. **Boot.** Read the ticker list from Postgres. Subscribe to Polygon's per-second bars (`A.<symbol>`) for every ticker not marked delisted, on the 15-minute-delayed feed.
+1. **Connect.** Read the ticker list from Postgres. Subscribe to Polygon's per-second bars (`A.<symbol>`) for every ticker not marked delisted, on the 15-minute-delayed feed. The list is read again before every connection, so the nightly ticker sync reaches the feed at the next reconnect. If the read fails at boot, the process exits and ECS starts a new one. If it fails before a reconnect, the ingester keeps the last list.
 2. **Each frame.** Polygon sends frames of one or more bars. Each frame gets one Redis pipeline, so it costs one round trip to Valkey however many bars it holds. For every bar, the pipeline sets `price:<symbol>` and `open:<symbol>` with a 6-day TTL and publishes the price to `price_channel:<symbol>`. It skips bars older than the last one seen for that symbol, and zero prices.
-3. **Supervise.** The connection runs in its own thread, and the main loop checks it once a minute. If the thread has died or the connection has gone stale, the loop stops it, records why, waits 60 seconds and opens a new connection.
+3. **Supervise.** The connection runs in its own thread, and the main loop checks it once a minute. If the thread has died or the connection has gone stale, the loop stops it, records why, waits 60 seconds and goes back to step 1.
 
 The ingester never talks to Rails or to clients. Valkey is the only interface: Rails' ActionCable streams `price_channel:<symbol>` to whoever is subscribed, and the REST API reads `price:<symbol>`.
 
@@ -53,7 +53,7 @@ Each row records its state, which is one of these:
 | `backoff` | Waiting 60 seconds before reconnecting |
 | `shutdown` | ECS sent SIGTERM |
 
-A transition row has a cause: `boot`, `tickers_fetched`, `tickers_failed`, `subscriber_spawned`, `stale`, `force_disconnect`, `error`, `closed` or `sigterm`. Errors go into a JSON `detail` column, with the class and message.
+A transition row has a cause: `boot`, `tickers_fetched`, `tickers_failed`, `subscriber_spawned`, `stale`, `force_disconnect`, `error`, `closed` or `sigterm`. Errors go into a JSON `detail` column, with the class and message. Every connection starts with `tickers_fetched` or `tickers_failed`. `tickers_fetched` records the count and how many tickers were added or removed since the last connection. After boot, `tickers_failed` records how many tickers it kept from the last list.
 
 Every row carries:
 - **IDs:** a `boot_id` per process and a `connection_id` per Polygon connection, so DataCat can show boots and connections as separate timelines.
@@ -97,7 +97,8 @@ Because Polygon allows one socket per key, running it with the production key di
 
 ## Trade-offs
 
-- **New and delisted tickers wait for a restart.** The ticker list is read once at boot, so the nightly ticker sync only takes effect after the next deploy or restart.
+- **New and delisted tickers wait for the next reconnect.** The ticker list is read once per connection, and Polygon disconnects every night just after midnight Eastern. The sync runs at 04:00 UTC, which is 11 PM Eastern in winter, so that night's reconnect picks it up. In summer it runs at midnight, so a slow sync can miss the reconnect and wait another day.
+- **The feed trusts the sync's guard.** A sync that would mark more than 5% of tickers delisted refuses and writes nothing, so a bad night on Polygon's side doesn't reach the subscription. Within 5%, the ingester subscribes to whatever the table says.
 - **Recovery is slow because it's simple.** The connection is checked on the same 60-second interval as the telemetry, and every reconnect waits a flat 60 seconds. A silent failure can mean up to about 3 minutes without prices. Checking every few seconds, and starting the backoff short, would recover in under a minute.
 - **No redundancy.** It's one process and one connection, because that's all Polygon allows.
 - **The market calendar needs a yearly update.** It's hardcoded through 2028. If a holiday is missing, the ingester waits for prices that never come, marks itself stale and reconnects about every 2 minutes all day.

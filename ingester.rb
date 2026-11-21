@@ -204,20 +204,26 @@ end
 
 write_sample!('transition', cause: 'boot')
 
-begin
-  tickers = fetch_tickers
-rescue => e
-  write_sample!('transition', cause: 'tickers_failed',
-                detail: { error: { class: e.class.name, message: e.message } })
-  Sentry.capture_exception(e)
-  raise
-end
-
-symbols = "A.#{tickers.join(',A.')}"
-
-write_sample!('transition', cause: 'tickers_fetched', detail: { count: tickers.size })
+tickers = nil
 
 loop do
+  begin
+    fetched = fetch_tickers
+    raise "no listed tickers" if fetched.empty?
+    write_sample!('transition', cause: 'tickers_fetched',
+                  detail: { count: fetched.size,
+                            added: tickers && (fetched - tickers).size,
+                            removed: tickers && (tickers - fetched).size }.compact)
+    tickers = fetched
+  rescue => e
+    write_sample!('transition', cause: 'tickers_failed',
+                  detail: { error: { class: e.class.name, message: e.message }, kept: tickers&.size }.compact)
+    Sentry.capture_exception(e)
+    raise if tickers.nil?
+  end
+
+  symbols = "A.#{tickers.join(',A.')}"
+
   STATE.connection_id    = SecureRandom.uuid
   STATE.last_message_at  = nil
   STATE.first_message_at = nil
