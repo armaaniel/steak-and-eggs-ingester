@@ -9,8 +9,6 @@ Backend repo, with the architecture diagram: [steak-and-eggs](https://github.com
 
 Frontend repo: [steak-and-eggs-spa](https://github.com/armaaniel/steak-and-eggs-spa)
 
-Mobile app: [steak-and-eggs-mobile](https://github.com/armaaniel/steak-and-eggs-mobile)
-
 ## How It Works
 
 1. **Connect.** Read the ticker list from Postgres. Subscribe to Polygon's per-second bars (`A.<symbol>`) for every ticker not marked delisted, on the 15-minute-delayed feed. The list is read again before every connection, so the nightly ticker sync reaches the feed at the next reconnect. If the read fails at boot, the process exits and ECS starts a new one. If it fails before a reconnect, the ingester keeps the last list.
